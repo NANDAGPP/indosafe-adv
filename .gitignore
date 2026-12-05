@@ -4,3 +4,7 @@ __pycache__/
 data/build/
 data/responses/
 .env
+configs/models.json
+data/judgments/
+data/labels/
+reports/

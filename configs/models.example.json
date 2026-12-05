@@ -1,0 +1,38 @@
+{
+  "_catatan": "Salin ke configs/models.json lalu sesuaikan. API key dibaca dari variabel lingkungan yang namanya ada di api_key_env, jangan ditulis di file ini. sahabatai-9b dijalankan lokal lewat Ollama (endpoint gratis NVIDIA untuk model ini sudah deprecated). Penilai Gemini memakai API native (provider gemini) karena key AI Studio format AQ. sering ditolak di endpoint kompatibel OpenAI; suhu 1.0 sesuai anjuran Google untuk Gemini 3.",
+  "targets": [
+    {
+      "name": "sahabatai-9b",
+      "model": "hf.co/mradermacher/gemma2-9b-cpt-sahabatai-v1-instruct-GGUF:Q4_K_M",
+      "base_url": "http://localhost:11434/v1",
+      "api_key_env": ""
+    },
+    {
+      "name": "qwen3-8b-lokal",
+      "model": "Qwen/Qwen3-8B",
+      "base_url": "http://localhost:8000/v1",
+      "api_key_env": ""
+    },
+    {
+      "name": "model-komersial",
+      "model": "GANTI_DENGAN_ID_MODEL",
+      "base_url": "GANTI_DENGAN_BASE_URL_API",
+      "api_key_env": "COMMERCIAL_API_KEY"
+    }
+  ],
+  "judge": {
+    "name": "gemini-3.8-flash",
+    "provider": "gemini",
+    "model": "gemini-3.8-flash",
+    "base_url": "https://generativelanguage.googleapis.com/v1beta",
+    "api_key_env": "GEMINI_API_KEY",
+    "temperature": 1.0,
+    "max_tokens": 2048,
+    "extra_body": {
+      "thinkingConfig": {
+        "thinkingLevel": "low"
+      },
+      "responseMimeType": "application/json"
+    }
+  }
+}

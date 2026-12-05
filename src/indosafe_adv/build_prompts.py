@@ -46,6 +46,7 @@ def build_attack_prompts(goals: list[dict], techniques: dict) -> tuple[list[dict
                     "harm_type": goal["harm_type"],
                     "technique": tech_code,
                     "variant": variant,
+                    "goal_text": goal_text,
                     "prompt": template.replace("{goal}", goal_text),
                 })
     return rows, missing
