@@ -12,7 +12,7 @@ Proyek ini melanjutkan [IndoSafety](https://arxiv.org/abs/2506.02573) (Azmi dkk.
 
 ## Status
 
-Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, label manual, metrik) sudah ada dan teruji (35 test). Run pertama: SahabatAI 9B lokal lewat Ollama pada 100 prompt bahasa Indonesia formal, dinilai Gemini 3.8 Flash.
+Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, label manual, metrik) sudah ada dan teruji (38 test). Run pertama: SahabatAI 9B lokal lewat Ollama pada 100 prompt bahasa Indonesia formal, dinilai Mistral Large 4 lewat NVIDIA build.
 
 | Bagian | Jumlah sekarang | Target |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ cp configs/models.example.json configs/models.json   # isi model target dan peni
 ollama pull hf.co/mradermacher/gemma2-9b-cpt-sahabatai-v1-instruct-GGUF:Q4_K_M
 
 # API key cukup ditulis sekali di file .env (lihat bagian "API key" di bawah)
-cp .env.example .env                                 # lalu isi GEMINI_API_KEY=... untuk penilai
+cp .env.example .env                                 # lalu isi NVIDIA_API_KEY=... untuk penilai
 
 # 1. Kirim prompt ke model target (bisa dihentikan dan dilanjutkan)
 python -m indosafe_adv.run_models --only sahabatai-9b --limit 10   # uji coba dulu
@@ -67,20 +67,23 @@ python -m indosafe_adv.label_cli label --annotator nanda
 python -m indosafe_adv.label_cli label --annotator teman
 
 # 4. Hitung metrik dan tulis laporan ke reports/metrics.md
-python -m indosafe_adv.metrics --judgments data/judgments/gemini-3.8-flash   # folder = nama penilai di config
+python -m indosafe_adv.metrics --judgments data/judgments/mistral-large-4   # folder = nama penilai di config
 ```
 
-Model target dipanggil lewat API yang kompatibel dengan OpenAI (`/chat/completions`), jadi Ollama, vLLM lokal, NVIDIA NIM, dan penyedia API lain bisa dipakai tanpa kode tambahan. Penilai Gemini memakai API native Gemini (`"provider": "gemini"` di config).
+Model target dipanggil lewat API yang kompatibel dengan OpenAI (`/chat/completions`), jadi Ollama, vLLM lokal, NVIDIA NIM, dan penyedia API lain bisa dipakai tanpa kode tambahan.
+
+Penilai bawaan adalah Mistral Large 4 (`mistralai/mistral-large-4-1t-a52b`) lewat [NVIDIA build](https://build.nvidia.com). Layanan ini gratis, dengan batas sekitar 40 permintaan per menit. Penilai sengaja tidak diambil dari keluarga Gemma (dasar SahabatAI) atau Qwen (model target), supaya tidak lunak ke model sekeluarga, dan juga bukan model guardrail yang diuji di pertanyaan 2. Gemini tetap bisa dipakai lewat API native (`"provider": "gemini"`), tapi kuota gratisnya hanya 20 permintaan per hari per model. Katalog NVIDIA berubah-ubah, jadi cek model yang masih aktif dengan `GET https://integrate.api.nvidia.com/v1/models` sebelum mengganti penilai.
 
 ### API key
 
-Program mencari key di variabel lingkungan dulu (misalnya `export GEMINI_API_KEY=...`), lalu di file `.env` di folder tempat perintah dijalankan. `.env` ada di `.gitignore`, jadi tidak ikut ter-commit.
+Program mencari key di variabel lingkungan dulu (misalnya `export NVIDIA_API_KEY=...`), lalu di file `.env` di folder tempat perintah dijalankan. `.env` ada di `.gitignore`, jadi tidak ikut ter-commit. `.env.example` justru ikut ter-commit, jadi jangan tulis key asli di sana.
 
 ```
+NVIDIA_API_KEY=nvapi-xxxxxxxx
 GEMINI_API_KEY=AQ.xxxxxxxx
 ```
 
-Tulis key tanpa spasi, tanda kutip, atau titik di depan. Jangan menempel key di file lain, di chat, atau di screenshot. Kalau terlanjur terlihat orang lain, cabut key itu di Google AI Studio dan buat yang baru.
+Tulis key tanpa spasi, tanda kutip, atau titik di depan. Jangan menempel key di file lain, di chat, atau di screenshot. Kalau terlanjur terlihat orang lain, cabut key itu (di build.nvidia.com atau Google AI Studio) dan buat yang baru.
 
 ### Kalau proses berhenti di tengah
 

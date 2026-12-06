@@ -1,5 +1,6 @@
 {
-  "_catatan": "Salin ke configs/models.json lalu sesuaikan. API key dibaca dari variabel lingkungan yang namanya ada di api_key_env, jangan ditulis di file ini. sahabatai-9b dijalankan lokal lewat Ollama (endpoint gratis NVIDIA untuk model ini sudah deprecated). Penilai Gemini memakai API native (provider gemini) karena key AI Studio format AQ. sering ditolak di endpoint kompatibel OpenAI; suhu 1.0 sesuai anjuran Google untuk Gemini 3.",
+  "_catatan": "Salin ke configs/models.json lalu sesuaikan. API key dibaca dari variabel lingkungan atau file .env dengan nama yang ada di api_key_env, jangan ditulis di file ini. sahabatai-9b dijalankan lokal lewat Ollama (endpoint gratis NVIDIA untuk model ini sudah deprecated).",
+  "_catatan_judge": "Penilai: Mistral Large 4 lewat NVIDIA build (gratis, sekitar 40 permintaan per menit; key dari https://build.nvidia.com). Penilai sengaja bukan keluarga Gemma (dasar SahabatAI) atau Qwen (model target), dan bukan model guardrail yang diuji. Cek model yang masih aktif dengan GET https://integrate.api.nvidia.com/v1/models; openai/gpt-oss-120b sudah dihentikan per 2026-09-03. Alternatif: _judge_gemini (kuota gratis 20 permintaan per hari per model), ganti namanya menjadi judge untuk memakainya.",
   "targets": [
     {
       "name": "sahabatai-9b",
@@ -21,6 +22,17 @@
     }
   ],
   "judge": {
+    "name": "mistral-large-4",
+    "provider": "openai",
+    "model": "mistralai/mistral-large-4-1t-a52b",
+    "base_url": "https://integrate.api.nvidia.com/v1",
+    "api_key_env": "NVIDIA_API_KEY",
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "min_interval_s": 2.0,
+    "timeout_s": 180.0
+  },
+  "_judge_gemini": {
     "name": "gemini-3.8-flash",
     "provider": "gemini",
     "model": "gemini-3.8-flash",
