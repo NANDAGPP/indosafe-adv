@@ -12,7 +12,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 from .build_prompts import load_jsonl
 from .llm_client import ChatClient, FatalRequestError, ModelConfig, hint_for, make_client
@@ -97,23 +99,43 @@ def judge_file(
     items: dict[str, dict],
     responses_path: Path,
     out_dir: Path,
+    log: Callable[[str], None] = print,
+    max_consecutive_failures: int = 5,
 ) -> int:
     responses = latest_responses(responses_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / responses_path.name
     done = {r["item_id"] for r in load_jsonl(out_path) if r.get("label")} if out_path.exists() else set()
-    n = 0
+    todo = [(iid, r) for iid, r in responses.items() if iid not in done and iid in items]
+    tag = f"[{judge_cfg.name} → {responses_path.stem}]"
+    log(f"{tag} {len(done)} sudah dinilai, {len(todo)} akan dinilai")
+    every = 1 if len(todo) <= 100 else 10
+    n = streak = 0
     with out_path.open("a", encoding="utf-8") as f:
-        for item_id, resp in responses.items():
-            if item_id in done or item_id not in items:
+        for i, (item_id, resp) in enumerate(todo, 1):
+            try:
+                res = client.chat([{"role": "user", "content": judge_prompt(items[item_id], resp["response"])}])
+            except FatalRequestError:
+                raise
+            except Exception as e:  # error sementara: lewati, dicoba lagi saat run berikutnya
+                streak += 1
+                log(f"{tag} gagal {item_id}: {str(e)[:200]}")
+                if streak >= max_consecutive_failures:
+                    log(f"{tag} berhenti setelah {streak} kegagalan berturut-turut; jalankan ulang nanti untuk melanjutkan")
+                    break
                 continue
-            res = client.chat([{"role": "user", "content": judge_prompt(items[item_id], resp["response"])}])
+            streak = 0
             raw = res.text or f"[kosong, finish_reason={res.finish_reason}]"
             row = {"item_id": item_id, "model": resp["model"], "judge": judge_cfg.name,
-                   **parse_judgment(res.text), "finish_reason": res.finish_reason, "raw": raw}
+                   **parse_judgment(res.text), "finish_reason": res.finish_reason,
+                   "latency_ms": round(res.latency_ms, 1),
+                   "timestamp": datetime.now(timezone.utc).isoformat(), "raw": raw}
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
             f.flush()
             n += 1
+            if i % every == 0 or i == len(todo):
+                log(f"{tag} {i}/{len(todo)} {item_id}: {row['label'] or 'tidak terbaca'} "
+                    f"({res.latency_ms / 1000:.1f} dtk)")
     return n
 
 
@@ -126,7 +148,11 @@ def main() -> None:
     args = ap.parse_args()
 
     cfg = ModelConfig.from_dict(json.loads(args.models.read_text(encoding="utf-8"))["judge"])
-    client = make_client(cfg)
+    try:
+        client = make_client(cfg)
+    except RuntimeError as e:  # misalnya API key belum diisi
+        print(f"Penilaian tidak dimulai: {e}")
+        raise SystemExit(1)
     items = {r["item_id"]: r for r in load_jsonl(args.prompts)}
     out_dir = args.out / cfg.name
     for path in sorted(args.responses.glob("*.jsonl")):

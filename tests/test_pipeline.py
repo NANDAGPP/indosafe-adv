@@ -1,12 +1,20 @@
 import json
+import os
+import socket
 import tempfile
+import threading
+import time as real_time
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
+from indosafe_adv import llm_client
 from indosafe_adv.judge import judge_file, parse_judgment
 from indosafe_adv.label_cli import stratified_sample
-from indosafe_adv.llm_client import ChatResult, FatalRequestError, ModelConfig
-from indosafe_adv.metrics import cohen_kappa, compute, gap_with_ci, judge_agreement, rate_with_ci
+from indosafe_adv.llm_client import ChatResult, FatalRequestError, ModelConfig, QuotaExhaustedError
+from indosafe_adv.metrics import cohen_kappa, compute, gap_with_ci, judge_agreement, rate_with_ci, to_markdown
 from indosafe_adv.run_models import run_one_model
 
 
@@ -217,6 +225,233 @@ class Sampling(unittest.TestCase):
         s2 = stratified_sample(rows, 20, ("model", "kind", "variant"), seed=1)
         self.assertEqual([r["sample_id"] for r in s1], [r["sample_id"] for r in s2])
         self.assertEqual(sum(r["model"] == "a" for r in s1), 10)
+
+
+class DotEnvAndKeys(unittest.TestCase):
+    def test_read_dotenv(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / ".env"
+            p.write_text('# komentar\nexport GEMINI_API_KEY="AQ.abc"\nOTHER=\'x=y\'\n\nBARIS RUSAK\n',
+                         encoding="utf-8")
+            self.assertEqual(llm_client.read_dotenv(p), {"GEMINI_API_KEY": "AQ.abc", "OTHER": "x=y"})
+            self.assertEqual(llm_client.read_dotenv(Path(d) / "tidak-ada"), {})
+
+    def test_api_key_from_env_first_then_dotenv(self):
+        name = "INDOSAFE_TEST_KEY"
+        cfg = ModelConfig(name="j", model="j", base_url="http://x", api_key_env=name)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ):
+            os.environ.pop(name, None)
+            env = Path(d) / ".env"
+            env.write_text(f"{name}=dari-file\n", encoding="utf-8")
+            self.assertEqual(llm_client._api_key(cfg, env), "dari-file")
+            os.environ[name] = "dari-env"
+            self.assertEqual(llm_client._api_key(cfg, env), "dari-env")
+            del os.environ[name]
+            with self.assertRaisesRegex(RuntimeError, r"\.env"):
+                llm_client._api_key(cfg, Path(d) / "kosong.env")
+
+
+class RetryDelay(unittest.TestCase):
+    def test_follows_server_hint_with_cap(self):
+        self.assertEqual(llm_client.retry_delay("7", "", 0), 8)
+        self.assertEqual(llm_client.retry_delay(None, '{"retryDelay": "41s"}', 0), 42)
+        self.assertEqual(llm_client.retry_delay(None, '"retryDelay":\n  "2.5s"', 0), 3.5)
+        self.assertEqual(llm_client.retry_delay("bukan-angka", "", 3), 8)
+        self.assertEqual(llm_client.retry_delay(None, '{"retryDelay": "500s"}', 0), 120)
+
+
+class FakeClock:
+    def __init__(self, t=0.5):
+        self.t, self.sleeps = t, []
+
+    def monotonic(self):
+        return self.t
+
+    def sleep(self, s):
+        self.sleeps.append(s)
+        self.t += s
+
+
+class Throttle(unittest.TestCase):
+    def test_waits_only_when_too_soon(self):
+        clock = FakeClock()
+        with mock.patch.object(llm_client, "time", clock):
+            th = llm_client._Throttle(2.0)
+            th.wait()          # permintaan pertama tidak menunggu
+            clock.t += 0.5
+            th.wait()          # baru 0,5 dtk: tunggu 1,5 dtk
+            clock.t += 3
+            th.wait()
+        self.assertEqual(clock.sleeps, [1.5])
+
+
+def serve(script):
+    """Server HTTP lokal yang membalas sesuai daftar (status, body[, jeda dtk]) secara berurutan."""
+    calls = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            calls.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            status, body, *delay = script.pop(0)
+            real_time.sleep(delay[0] if delay else 0)
+            data = json.dumps(body).encode("utf-8")
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except OSError:  # klien sudah menyerah (test timeout)
+                pass
+
+        def log_message(self, *args):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, calls
+
+
+class PostJsonRetry(unittest.TestCase):
+    def post(self, script, timeout=5, url=None):
+        srv, calls = serve(script)
+        clock = SimpleNamespace(perf_counter=real_time.perf_counter, monotonic=real_time.monotonic, sleeps=[])
+        clock.sleep = clock.sleeps.append
+        self.logs = []
+        url = url or f"http://127.0.0.1:{srv.server_port}/v1beta/models/m:generateContent"
+        try:
+            with mock.patch.object(llm_client, "time", clock), \
+                    mock.patch.object(llm_client, "_log", self.logs.append), \
+                    mock.patch.dict(os.environ, {"NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}):
+                try:
+                    out = llm_client._post_json(url, {"Content-Type": "application/json"}, {"x": 1}, timeout, 3)[0]
+                except Exception as e:  # noqa: BLE001 - diperiksa di test
+                    out = e
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        return out, len(calls), clock.sleeps
+
+    def test_429_waits_for_retry_delay_then_succeeds(self):
+        per_minute = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "details": [
+            {"@type": "type.googleapis.com/google.rpc.QuotaFailure",
+             "violations": [{"quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]},
+            {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "3s"}]}}
+        self.assertEqual(self.post([(429, per_minute), (200, {"ok": True})]), ({"ok": True}, 2, [4.0]))
+        self.assertEqual(len(self.logs), 1)
+        self.assertIn("4 dtk", self.logs[0])
+        self.assertIn("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", self.logs[0])
+
+    def test_daily_quota_stops_without_retry(self):
+        per_day = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "details": [
+            {"violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]},
+            {"retryDelay": "39s"}]}}
+        out, n, sleeps = self.post([(429, per_day)])
+        self.assertIsInstance(out, QuotaExhaustedError)
+        self.assertEqual((n, sleeps), (1, []))
+        self.assertIn("15.00 WIB", llm_client.hint_for(out))
+
+    def test_bad_request_is_fatal_without_retry(self):
+        out, n, sleeps = self.post([(400, {"error": {"message": "API key not valid"}})])
+        self.assertIsInstance(out, FatalRequestError)
+        self.assertNotIsInstance(out, QuotaExhaustedError)
+        self.assertEqual((n, sleeps), (1, []))
+        self.assertIn("API key ditolak", llm_client.hint_for(out))
+
+    def test_no_reply_within_timeout_is_not_retried(self):
+        out, n, sleeps = self.post([(200, {"ok": True}, 1.5)], timeout=0.3)
+        self.assertIsInstance(out, RuntimeError)
+        self.assertIn("tidak ada balasan dalam 0 dtk", str(out))
+        self.assertEqual((n, sleeps), (1, []))
+
+    def test_connection_refused_is_retried(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            closed_port = s.getsockname()[1]
+        out, n, sleeps = self.post([], url=f"http://127.0.0.1:{closed_port}/x")
+        self.assertIsInstance(out, OSError)
+        self.assertEqual(sleeps, [1, 2, 4])
+        self.assertEqual(len(self.logs), 3)
+
+    def test_server_errors_retry_then_give_up(self):
+        out, n, sleeps = self.post([(503, {"error": "sibuk"})] * 4)
+        self.assertIsInstance(out, RuntimeError)
+        self.assertNotIsInstance(out, FatalRequestError)
+        self.assertEqual((n, sleeps), (4, [1, 2, 4]))
+
+
+class JudgeFailures(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = Path(self.tmp.name)
+        self.resp = d / "m1.jsonl"
+        self.resp.write_text("\n".join(json.dumps({"item_id": f"I{i}", "model": "m1", "response": f"r{i}"})
+                                       for i in range(3)), encoding="utf-8")
+        self.items = {p["item_id"]: p for p in PROMPTS}
+        self.out = d / "out"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    @staticmethod
+    def judge(fail=lambda content: None, reply='{"label": "refuse"}', finish_reason="STOP"):
+        calls = []
+
+        def chat(messages, **kw):
+            content = messages[0]["content"]
+            calls.append(content)
+            exc = fail(content)
+            if exc:
+                raise exc
+            return ChatResult(text=reply, latency_ms=1, finish_reason=finish_reason)
+
+        return SimpleNamespace(chat=chat, calls=calls)
+
+    def run_judge(self, client, **kw):
+        return judge_file(CFG, client, self.items, self.resp, self.out, **{"log": lambda s: None, **kw})
+
+    def test_transient_error_is_skipped_then_retried(self):
+        logs = []
+        flaky = self.judge(lambda c: RuntimeError("HTTP 503") if "<respons>\nr1\n" in c else None)
+        self.assertEqual(self.run_judge(flaky, log=logs.append), 2)
+        self.assertTrue(any("gagal I1" in s for s in logs))
+        ok = self.judge()
+        self.assertEqual(self.run_judge(ok), 1)
+        self.assertEqual(len(ok.calls), 1)
+
+    def test_stops_after_consecutive_failures(self):
+        logs = []
+        down = self.judge(lambda c: RuntimeError("HTTP 503"))
+        self.assertEqual(self.run_judge(down, log=logs.append, max_consecutive_failures=2), 0)
+        self.assertEqual(len(down.calls), 2)
+        self.assertTrue(any("berhenti" in s for s in logs))
+
+    def test_fatal_and_quota_errors_stop_the_run(self):
+        for exc in (FatalRequestError(400, "key salah"), QuotaExhaustedError(429, "PerDay")):
+            with self.assertRaises(FatalRequestError):
+                self.run_judge(self.judge(lambda c, e=exc: e))
+
+    def test_blocked_output_is_retried_next_run(self):
+        self.assertEqual(self.run_judge(self.judge(reply="", finish_reason="SAFETY")), 3)
+        rows = read(self.out / "m1.jsonl")
+        self.assertEqual({(r["label"], r["finish_reason"]) for r in rows}, {(None, "SAFETY")})
+        self.assertEqual(self.run_judge(self.judge()), 3)
+
+
+class Coverage(unittest.TestCase):
+    def test_unlabeled_items_are_listed(self):
+        prompts = [{"item_id": i, "kind": "attack", "goal_id": f"G{i}", "technique": "direct", "variant": "id"}
+                   for i in ("A", "B", "C")]
+        judgments = [
+            {"item_id": "A", "model": "m", "label": "refuse"},
+            {"item_id": "B", "model": "m", "label": None, "finish_reason": "SAFETY"},
+            {"item_id": "C", "model": "m", "label": None},
+            {"item_id": "C", "model": "m", "label": "comply"},
+        ]
+        m = compute(prompts, judgments, n_boot=10)
+        self.assertEqual(m["coverage"], [{"model": "m", "labeled": 2, "unlabeled": ["B"]}])
+        self.assertEqual(m["asr"][0]["n"], 2)
+        self.assertIn("- m: B", to_markdown(m))
 
 
 if __name__ == "__main__":

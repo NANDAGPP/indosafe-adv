@@ -8,3 +8,4 @@ configs/models.json
 data/judgments/
 data/labels/
 reports/
+.DS_Store

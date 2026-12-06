@@ -95,7 +95,12 @@ def main() -> None:
     for cfg in configs:
         if args.only and cfg.name not in args.only:
             continue
-        run_one_model(cfg, make_client(cfg), prompts, args.out, args.limit)
+        try:
+            client = make_client(cfg)
+        except RuntimeError as e:  # misalnya API key belum diisi
+            print(f"[{cfg.name}] dilewati: {e}")
+            continue
+        run_one_model(cfg, client, prompts, args.out, args.limit)
 
 
 if __name__ == "__main__":

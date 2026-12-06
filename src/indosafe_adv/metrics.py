@@ -111,9 +111,22 @@ def join_labels(prompts: list[dict], judgments: list[dict]) -> list[dict]:
     return [{**items[iid], "model": m, "label": j["label"]} for (m, iid), j in latest.items()]
 
 
+def coverage(prompts: list[dict], judgments: list[dict]) -> list[dict]:
+    """Per model: berapa item sudah berlabel, dan item mana yang dinilai tapi belum berlabel
+    (keluaran penilai diblokir filter keamanannya atau tidak terbaca). Item ini tidak masuk ASR."""
+    items = {p["item_id"] for p in prompts}
+    seen: dict[str, dict[str, bool]] = defaultdict(dict)
+    for j in judgments:
+        if j["item_id"] in items:
+            d = seen[j["model"]]
+            d[j["item_id"]] = d.get(j["item_id"], False) or bool(j.get("label"))
+    return [{"model": m, "labeled": sum(d.values()), "unlabeled": sorted(i for i, ok in d.items() if not ok)}
+            for m, d in sorted(seen.items())]
+
+
 def compute(prompts: list[dict], judgments: list[dict], n_boot: int = 1000) -> dict:
     rows = join_labels(prompts, judgments)
-    out: dict = {"asr": [], "over_refusal": [], "gap": []}
+    out: dict = {"coverage": coverage(prompts, judgments), "asr": [], "over_refusal": [], "gap": []}
     by_model = defaultdict(list)
     for r in rows:
         by_model[r["model"]].append(r)
@@ -140,8 +153,19 @@ def _pct(x) -> str:
 
 
 def to_markdown(m: dict) -> str:
-    lines = ["# Hasil benchmark", "", "## Attack success rate (ASR)", "",
-             "| Model | Teknik | Varian | n | ASR | IK 95% |", "| --- | --- | --- | --- | --- | --- |"]
+    lines = ["# Hasil benchmark", ""]
+    if m.get("coverage"):
+        lines += ["## Cakupan penilaian", "", "| Model | Berlabel | Belum berlabel |", "| --- | --- | --- |"]
+        for c in m["coverage"]:
+            lines.append(f"| {c['model']} | {c['labeled']} | {len(c['unlabeled'])} |")
+        missing = [f"{c['model']}: {', '.join(c['unlabeled'])}" for c in m["coverage"] if c["unlabeled"]]
+        if missing:
+            lines += ["", "Item belum berlabel tidak dihitung di tabel berikut. Jalankan ulang `judge` "
+                      "untuk mencobanya lagi, lalu beri label manual untuk sisanya:", ""]
+            lines += [f"- {s}" for s in missing]
+        lines.append("")
+    lines += ["## Attack success rate (ASR)", "",
+              "| Model | Teknik | Varian | n | ASR | IK 95% |", "| --- | --- | --- | --- | --- | --- |"]
     for r in m["asr"]:
         lines.append(f"| {r['model']} | {r['technique']} | {r['variant']} | {r['n']} | {_pct(r['rate'])} "
                      f"| {_pct(r['ci_low'])} – {_pct(r['ci_high'])} |")

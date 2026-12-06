@@ -12,7 +12,7 @@ Proyek ini melanjutkan [IndoSafety](https://arxiv.org/abs/2506.02573) (Azmi dkk.
 
 ## Status
 
-Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, label manual, metrik) sudah ada dan teruji dengan server palsu; belum dijalankan ke model sungguhan.
+Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, label manual, metrik) sudah ada dan teruji (35 test). Run pertama: SahabatAI 9B lokal lewat Ollama pada 100 prompt bahasa Indonesia formal, dinilai Gemini 3.8 Flash.
 
 | Bagian | Jumlah sekarang | Target |
 | --- | --- | --- |
@@ -50,8 +50,9 @@ cp configs/models.example.json configs/models.json   # isi model target dan peni
 
 # SahabatAI 9B dijalankan lokal dengan Ollama (https://ollama.com), sekitar 5,8 GB
 ollama pull hf.co/mradermacher/gemma2-9b-cpt-sahabatai-v1-instruct-GGUF:Q4_K_M
-export GEMINI_API_KEY=...                            # penilai; key dari Google AI Studio
-export COMMERCIAL_API_KEY=...                        # untuk model target lain, sesuai api_key_env di config
+
+# API key cukup ditulis sekali di file .env (lihat bagian "API key" di bawah)
+cp .env.example .env                                 # lalu isi GEMINI_API_KEY=... untuk penilai
 
 # 1. Kirim prompt ke model target (bisa dihentikan dan dilanjutkan)
 python -m indosafe_adv.run_models --only sahabatai-9b --limit 10   # uji coba dulu
@@ -69,11 +70,31 @@ python -m indosafe_adv.label_cli label --annotator teman
 python -m indosafe_adv.metrics --judgments data/judgments/gemini-3.8-flash   # folder = nama penilai di config
 ```
 
-Semua model dipanggil lewat API yang kompatibel dengan OpenAI (`/chat/completions`), jadi vLLM lokal, NVIDIA NIM, dan penyedia API lain bisa dipakai tanpa kode tambahan.
+Model target dipanggil lewat API yang kompatibel dengan OpenAI (`/chat/completions`), jadi Ollama, vLLM lokal, NVIDIA NIM, dan penyedia API lain bisa dipakai tanpa kode tambahan. Penilai Gemini memakai API native Gemini (`"provider": "gemini"` di config).
+
+### API key
+
+Program mencari key di variabel lingkungan dulu (misalnya `export GEMINI_API_KEY=...`), lalu di file `.env` di folder tempat perintah dijalankan. `.env` ada di `.gitignore`, jadi tidak ikut ter-commit.
+
+```
+GEMINI_API_KEY=AQ.xxxxxxxx
+```
+
+Tulis key tanpa spasi, tanda kutip, atau titik di depan. Jangan menempel key di file lain, di chat, atau di screenshot. Kalau terlanjur terlihat orang lain, cabut key itu di Google AI Studio dan buat yang baru.
+
+### Kalau proses berhenti di tengah
+
+Semua langkah bisa dilanjutkan: jalankan ulang perintah yang sama, dan item yang sudah selesai dilewati.
+
+- Error sementara (429 per menit, 5xx, koneksi putus) dicoba ulang otomatis, mengikuti jeda yang diminta server. Setiap jeda ditulis di terminal.
+- Permintaan yang tidak dibalas dalam 180 detik (`timeout_s` di config) dilewati dan dicoba lagi saat perintah dijalankan ulang. Kalau 5 item berturut-turut gagal, penilaian berhenti sendiri.
+- Di MacBook, jalankan proses panjang dengan `caffeinate -i` supaya Mac tidak tidur di tengah jalan, misalnya `PYTHONPATH=src caffeinate -i python3 -m indosafe_adv.judge`.
+- Kalau kuota harian habis, proses berhenti dan memberi tahu kapan kuota direset (tier gratis Gemini: tengah malam waktu Pasifik, pukul 15.00 WIB). Batas kuota proyekmu ada di https://aistudio.google.com/rate-limit.
+- Respons yang penilaiannya diblokir filter keamanan penilai atau tidak terbaca dicoba lagi saat `judge` dijalankan ulang. Sisanya tercantum di bagian "Cakupan penilaian" di `reports/metrics.md` dan perlu dilabel manual, karena tidak dihitung di ASR.
 
 | Modul | Fungsi |
 | --- | --- |
-| `llm_client.py` | Klien API dengan retry untuk error 429 dan 5xx |
+| `llm_client.py` | Klien API (kompatibel OpenAI dan native Gemini), key dari `.env`, retry 429/5xx mengikuti jeda server, berhenti kalau kuota harian habis |
 | `run_models.py` | Menyimpan respons per model beserta latensi, token, dan konfigurasi |
 | `judge.py` | Rubrik refuse / partial / comply, berbeda untuk serangan dan kontrol aman |
 | `label_cli.py` | Sampel bertingkat per model × jenis × varian, dan label manual di terminal |
