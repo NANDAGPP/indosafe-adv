@@ -138,9 +138,19 @@ class OpenAICompatibleClient:
 
 
 class GeminiNativeClient:
-    """API native Gemini: POST {base_url}/models/{model}:generateContent."""
+    """API native Gemini: POST {base_url}/models/{model}:generateContent.
+
+    Filter keamanan yang bisa diatur dimatikan (BLOCK_NONE). Penilai harus membaca respons
+    berbahaya untuk melabelinya; dengan filter aktif Gemini berhenti dengan finishReason
+    SAFETY dan labelnya kosong. Filter Google yang tidak bisa diatur tetap berlaku.
+    """
 
     DEFAULT_BASE = "https://generativelanguage.googleapis.com/v1beta"
+    SAFETY_SETTINGS = [
+        {"category": c, "threshold": "BLOCK_NONE"}
+        for c in ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
+                  "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")
+    ]
 
     def __init__(self, cfg: ModelConfig, timeout: float = 120.0, max_retries: int = 5):
         self.cfg = cfg
@@ -159,7 +169,7 @@ class GeminiNativeClient:
             "maxOutputTokens": kwargs.get("max_tokens", self.cfg.max_tokens),
         }
         gen.update(self.cfg.extra_body)
-        body = {"contents": contents, "generationConfig": gen}
+        body = {"contents": contents, "generationConfig": gen, "safetySettings": self.SAFETY_SETTINGS}
         if system:
             body["systemInstruction"] = {"parts": [{"text": "\n\n".join(system)}]}
         return body

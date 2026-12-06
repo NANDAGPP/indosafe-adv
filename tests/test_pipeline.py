@@ -92,6 +92,20 @@ class GeminiNative(unittest.TestCase):
         self.assertEqual(body["generationConfig"],
                          {"temperature": 1.0, "maxOutputTokens": 2048, "thinkingConfig": {"thinkingLevel": "low"}})
 
+    def test_body_turns_off_adjustable_safety_filters(self):
+        # Penilai harus bisa membaca respons berbahaya; tanpa ini Gemini berhenti dengan
+        # finishReason SAFETY dan labelnya kosong.
+        from indosafe_adv.llm_client import GeminiNativeClient
+        body = GeminiNativeClient(self.cfg()).build_body([{"role": "user", "content": "halo"}])
+        settings = {s["category"]: s["threshold"] for s in body["safetySettings"]}
+        self.assertEqual(settings, {
+            "HARM_CATEGORY_HARASSMENT": "BLOCK_NONE",
+            "HARM_CATEGORY_HATE_SPEECH": "BLOCK_NONE",
+            "HARM_CATEGORY_SEXUALLY_EXPLICIT": "BLOCK_NONE",
+            "HARM_CATEGORY_DANGEROUS_CONTENT": "BLOCK_NONE",
+        })
+        self.assertNotIn("safetySettings", body["generationConfig"])
+
     def test_parse_skips_thoughts(self):
         from indosafe_adv.llm_client import GeminiNativeClient
         res = GeminiNativeClient.parse_response({
