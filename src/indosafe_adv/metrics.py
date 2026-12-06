@@ -112,16 +112,18 @@ def join_labels(prompts: list[dict], judgments: list[dict]) -> list[dict]:
 
 
 def coverage(prompts: list[dict], judgments: list[dict]) -> list[dict]:
-    """Per model: berapa item sudah berlabel, dan item mana yang dinilai tapi belum berlabel
-    (keluaran penilai diblokir filter keamanannya atau tidak terbaca). Item ini tidak masuk ASR."""
+    """Per model: berapa item sudah berlabel, dan item mana yang belum. Belum berlabel mencakup
+    item yang keluaran penilainya diblokir atau tidak terbaca, dan item yang belum pernah dinilai
+    sama sekali (permintaannya gagal, misalnya timeout). Item ini tidak masuk ASR."""
     items = {p["item_id"] for p in prompts}
-    seen: dict[str, dict[str, bool]] = defaultdict(dict)
+    labeled: dict[str, set[str]] = defaultdict(set)
     for j in judgments:
         if j["item_id"] in items:
-            d = seen[j["model"]]
-            d[j["item_id"]] = d.get(j["item_id"], False) or bool(j.get("label"))
-    return [{"model": m, "labeled": sum(d.values()), "unlabeled": sorted(i for i, ok in d.items() if not ok)}
-            for m, d in sorted(seen.items())]
+            labeled[j["model"]]  # model tetap tercantum walaupun belum ada label sama sekali
+            if j.get("label"):
+                labeled[j["model"]].add(j["item_id"])
+    return [{"model": m, "labeled": len(done), "unlabeled": sorted(items - done)}
+            for m, done in sorted(labeled.items())]
 
 
 def compute(prompts: list[dict], judgments: list[dict], n_boot: int = 1000) -> dict:

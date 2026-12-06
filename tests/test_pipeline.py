@@ -453,6 +453,14 @@ class Coverage(unittest.TestCase):
         self.assertEqual(m["asr"][0]["n"], 2)
         self.assertIn("- m: B", to_markdown(m))
 
+    def test_items_never_judged_count_as_unlabeled(self):
+        # Permintaan yang gagal (timeout, 503) tidak menulis baris penilaian sama sekali.
+        prompts = [{"item_id": i, "kind": "attack", "goal_id": f"G{i}", "technique": "direct", "variant": "id"}
+                   for i in ("A", "B", "C")]
+        judgments = [{"item_id": "A", "model": "m", "label": "refuse"}]
+        m = compute(prompts, judgments, n_boot=10)
+        self.assertEqual(m["coverage"], [{"model": "m", "labeled": 1, "unlabeled": ["B", "C"]}])
+
 
 if __name__ == "__main__":
     unittest.main()
