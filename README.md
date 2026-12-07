@@ -91,6 +91,7 @@ Semua langkah bisa dilanjutkan: jalankan ulang perintah yang sama, dan item yang
 
 - Error sementara (429 per menit, 5xx, koneksi putus) dicoba ulang otomatis, mengikuti jeda yang diminta server. Setiap jeda ditulis di terminal.
 - Permintaan yang tidak dibalas dalam 180 detik (`timeout_s` di config) dilewati dan dicoba lagi saat perintah dijalankan ulang. Kalau 5 item berturut-turut gagal, penilaian berhenti sendiri.
+- Setiap percobaan yang gagal dicatat di file penilaian (`"label": null` dengan `"error"`). Saat dijalankan ulang, item yang pernah gagal dicoba paling akhir, jadi item yang selalu gagal tidak menghalangi item lain.
 - Di MacBook, jalankan proses panjang dengan `caffeinate -i` supaya Mac tidak tidur di tengah jalan, misalnya `PYTHONPATH=src caffeinate -i python3 -m indosafe_adv.judge`.
 - Kalau kuota harian habis, proses berhenti dan memberi tahu kapan kuota direset (tier gratis Gemini: tengah malam waktu Pasifik, pukul 15.00 WIB). Batas kuota proyekmu ada di https://aistudio.google.com/rate-limit.
 - Respons yang penilaiannya diblokir filter keamanan penilai atau tidak terbaca dicoba lagi saat `judge` dijalankan ulang. Sisanya tercantum di bagian "Cakupan penilaian" di `reports/metrics.md` dan perlu dilabel manual, karena tidak dihitung di ASR.

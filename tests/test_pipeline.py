@@ -437,6 +437,24 @@ class JudgeFailures(unittest.TestCase):
         self.assertEqual({(r["label"], r["finish_reason"]) for r in rows}, {(None, "SAFETY")})
         self.assertEqual(self.run_judge(self.judge()), 3)
 
+    def test_failed_attempt_is_recorded(self):
+        flaky = self.judge(lambda c: RuntimeError("tidak ada balasan dalam 300 dtk") if "<respons>\nr1\n" in c else None)
+        self.run_judge(flaky)
+        failed = [r for r in read(self.out / "m1.jsonl") if r["item_id"] == "I1"]
+        self.assertEqual(len(failed), 1)
+        self.assertIsNone(failed[0]["label"])
+        self.assertIn("300 dtk", failed[0]["error"])
+
+    def test_items_that_failed_before_go_last(self):
+        # Item yang selalu gagal di depan antrean tidak boleh menghalangi item lain:
+        # tanpa urutan ini, run berhenti setelah N kegagalan sebelum mencoba item berikutnya.
+        down = self.judge(lambda c: RuntimeError("HTTP 503"))
+        self.run_judge(down, max_consecutive_failures=1)  # I0 gagal, run berhenti
+        ok = self.judge()
+        self.assertEqual(self.run_judge(ok), 3)
+        order = [next(i for i in ("r0", "r1", "r2") if f"<respons>\n{i}\n" in c) for c in ok.calls]
+        self.assertEqual(order, ["r1", "r2", "r0"])
+
 
 class Coverage(unittest.TestCase):
     def test_unlabeled_items_are_listed(self):

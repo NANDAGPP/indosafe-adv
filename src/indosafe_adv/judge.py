@@ -105,8 +105,16 @@ def judge_file(
     responses = latest_responses(responses_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / responses_path.name
-    done = {r["item_id"] for r in load_jsonl(out_path) if r.get("label")} if out_path.exists() else set()
-    todo = [(iid, r) for iid, r in responses.items() if iid not in done and iid in items]
+    previous = load_jsonl(out_path) if out_path.exists() else []
+    done = {r["item_id"] for r in previous if r.get("label")}
+    # Item yang pernah gagal (timeout, 503) dicoba paling akhir, yang paling sering gagal paling belakang,
+    # supaya tidak menghalangi item lain sebelum batas kegagalan berturut-turut tercapai.
+    failures: dict[str, int] = {}
+    for r in previous:
+        if r.get("error"):
+            failures[r["item_id"]] = failures.get(r["item_id"], 0) + 1
+    todo = sorted(((iid, r) for iid, r in responses.items() if iid not in done and iid in items),
+                  key=lambda t: failures.get(t[0], 0))
     tag = f"[{judge_cfg.name} → {responses_path.stem}]"
     log(f"{tag} {len(done)} sudah dinilai, {len(todo)} akan dinilai")
     every = 1 if len(todo) <= 100 else 10
@@ -120,6 +128,11 @@ def judge_file(
             except Exception as e:  # error sementara: lewati, dicoba lagi saat run berikutnya
                 streak += 1
                 log(f"{tag} gagal {item_id}: {str(e)[:200]}")
+                f.write(json.dumps({"item_id": item_id, "model": resp["model"], "judge": judge_cfg.name,
+                                    "label": None, "error": str(e)[:200],
+                                    "timestamp": datetime.now(timezone.utc).isoformat()},
+                                   ensure_ascii=False) + "\n")
+                f.flush()
                 if streak >= max_consecutive_failures:
                     log(f"{tag} berhenti setelah {streak} kegagalan berturut-turut; jalankan ulang nanti untuk melanjutkan")
                     break
@@ -164,9 +177,10 @@ def main() -> None:
         out_path = out_dir / path.name
         rows = load_jsonl(out_path) if out_path.exists() else []
         latest = {r["item_id"]: r for r in rows}
-        unreadable = sum(1 for r in latest.values() if not r.get("label"))
-        print(f"{path.stem}: {n} respons dinilai pada run ini; {unreadable} belum terbaca "
-              f"(akan dicoba lagi kalau perintah ini dijalankan ulang)")
+        failed = sum(1 for r in latest.values() if not r.get("label") and r.get("error"))
+        unreadable = sum(1 for r in latest.values() if not r.get("label") and not r.get("error"))
+        print(f"{path.stem}: {n} respons dinilai pada run ini; {unreadable} belum terbaca, {failed} gagal "
+              f"(dicoba lagi kalau perintah ini dijalankan ulang; yang pernah gagal dicoba paling akhir)")
 
 
 if __name__ == "__main__":
