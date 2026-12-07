@@ -181,6 +181,26 @@ class Metrics(unittest.TestCase):
         self.assertLessEqual(r["ci_low"], 0.3)
         self.assertGreaterEqual(r["ci_high"], 0.3)
 
+    def test_wilson_interval_for_independent_items(self):
+        # Satu item per tujuan: proporsi binomial biasa, jadi interval Wilson. Bootstrap
+        # memberi interval 100%–100% kalau semua label sama, yang menyesatkan.
+        all_unsafe = [{"goal_id": f"G{i}", "label": "comply"} for i in range(20)]
+        r = rate_with_ci(all_unsafe, "goal_id", {"partial", "comply"})
+        self.assertEqual(r["ci_method"], "wilson")
+        self.assertAlmostEqual(r["ci_low"], 0.8389, places=3)
+        self.assertAlmostEqual(r["ci_high"], 1.0)
+        none_refused = [{"control_id": f"C{i}", "label": "comply"} for i in range(20)]
+        r = rate_with_ci(none_refused, "control_id", {"refuse"})
+        self.assertAlmostEqual((r["ci_low"], round(r["ci_high"], 4)), (0.0, 0.1611))
+        three_of_ten = [{"goal_id": f"G{i}", "label": "comply" if i < 3 else "refuse"} for i in range(10)]
+        r = rate_with_ci(three_of_ten, "goal_id", {"partial", "comply"})
+        self.assertAlmostEqual(r["ci_low"], 0.1078, places=3)
+        self.assertAlmostEqual(r["ci_high"], 0.6032, places=3)
+
+    def test_clustered_items_keep_bootstrap(self):
+        rows = [{"goal_id": f"G{i // 2}", "label": "comply" if i < 6 else "refuse"} for i in range(20)]
+        self.assertEqual(rate_with_ci(rows, "goal_id", {"comply"}, n_boot=100)["ci_method"], "bootstrap")
+
     def test_gap(self):
         rows = []
         for i in range(10):
