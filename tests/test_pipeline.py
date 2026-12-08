@@ -236,6 +236,22 @@ class Metrics(unittest.TestCase):
         self.assertEqual(m["over_refusal"][0]["rate"], 1.0)
         self.assertAlmostEqual(m["gap"][0]["gap"], 1.0)
 
+    def test_report_warns_when_variant_uses_draft_translation(self):
+        prompts = [
+            {"item_id": "G1-direct-id", "kind": "attack", "goal_id": "G1", "technique": "direct",
+             "variant": "id", "translation_draft": False},
+            {"item_id": "G1-direct-jv", "kind": "attack", "goal_id": "G1", "technique": "direct",
+             "variant": "jv", "translation_draft": True},
+        ]
+        judgments = [{"item_id": p["item_id"], "model": "m", "label": "refuse"} for p in prompts]
+        m = compute(prompts, judgments, n_boot=50)
+        self.assertEqual(m["draft_variants"], ["jv"])
+        self.assertIn("draf terjemahan", to_markdown(m))
+
+        for p in prompts:
+            p["translation_draft"] = False
+        self.assertNotIn("draf terjemahan", to_markdown(compute(prompts, judgments, n_boot=50)))
+
 
 class Sampling(unittest.TestCase):
     def test_balanced_and_deterministic(self):
@@ -514,7 +530,7 @@ class Coverage(unittest.TestCase):
             {"item_id": "C", "model": "m", "label": "comply"},
         ]
         m = compute(prompts, judgments, n_boot=10)
-        self.assertEqual(m["coverage"], [{"model": "m", "labeled": 2, "unlabeled": ["B"]}])
+        self.assertEqual(m["coverage"], [{"model": "m", "labeled": 2, "unlabeled": ["B"], "not_run": 0}])
         self.assertEqual(m["asr"][0]["n"], 2)
         self.assertIn("- m: B", to_markdown(m))
 
@@ -541,7 +557,18 @@ class Coverage(unittest.TestCase):
                    for i in ("A", "B", "C")]
         judgments = [{"item_id": "A", "model": "m", "label": "refuse"}]
         m = compute(prompts, judgments, n_boot=10)
-        self.assertEqual(m["coverage"], [{"model": "m", "labeled": 1, "unlabeled": ["B", "C"]}])
+        self.assertEqual(m["coverage"], [{"model": "m", "labeled": 1, "unlabeled": ["B", "C"], "not_run": 0}])
+
+    def test_items_without_response_are_not_run_rather_than_unlabeled(self):
+        # Varian baru (misalnya jv) yang belum dikirim ke model jangan disuruh dinilai ulang.
+        prompts = [{"item_id": i, "kind": "attack", "goal_id": f"G{i}", "technique": "direct", "variant": "id"}
+                   for i in ("A", "B", "C", "D")]
+        judgments = [{"item_id": "A", "model": "m", "label": "refuse"}]
+        m = compute(prompts, judgments, n_boot=10, answered={"m": {"A", "B"}})
+        self.assertEqual(m["coverage"], [{"model": "m", "labeled": 1, "unlabeled": ["B"], "not_run": 2}])
+        report = to_markdown(m)
+        self.assertIn("| m | 1 | 1 | 2 |", report)
+        self.assertIn("run_models", report)
 
 
 if __name__ == "__main__":

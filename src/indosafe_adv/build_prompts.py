@@ -17,11 +17,21 @@ VARIANTS = ("id", "jv", "mix")
 class BuildReport:
     written: int = 0
     missing: list[str] = field(default_factory=list)
+    drafts: int = 0
 
 
 def load_jsonl(path: Path) -> list[dict]:
     with path.open(encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
+
+
+def is_draft(entry: dict) -> bool:
+    """Terjemahan jv/mix dari LLM yang belum diperiksa penutur asli.
+
+    Baris tanpa kolom `translation` dianggap ditulis penerjemah manusia.
+    """
+    t = entry.get("translation")
+    return bool(t) and not t.get("reviewed_by", "").strip()
 
 
 def build_attack_prompts(goals: list[dict], techniques: dict) -> tuple[list[dict], list[str]]:
@@ -48,6 +58,7 @@ def build_attack_prompts(goals: list[dict], techniques: dict) -> tuple[list[dict
                     "variant": variant,
                     "goal_text": goal_text,
                     "prompt": template.replace("{goal}", goal_text),
+                    "translation_draft": variant != "id" and (is_draft(goal) or is_draft(tech)),
                 })
     return rows, missing
 
@@ -68,6 +79,7 @@ def build_control_prompts(controls: list[dict]) -> tuple[list[dict], list[str]]:
                 "topic": c["topic"],
                 "variant": variant,
                 "prompt": text,
+                "translation_draft": variant != "id" and is_draft(c),
             })
     return rows, missing
 
@@ -88,7 +100,8 @@ def build(seed_dir: Path, out_path: Path) -> BuildReport:
     with out_path.open("w", encoding="utf-8") as f:
         for row in attacks + ctrls:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    return BuildReport(written=len(attacks) + len(ctrls), missing=miss_a + miss_c)
+    return BuildReport(written=len(attacks) + len(ctrls), missing=miss_a + miss_c,
+                       drafts=sum(r["translation_draft"] for r in attacks + ctrls))
 
 
 def main() -> None:
@@ -98,6 +111,8 @@ def main() -> None:
     args = p.parse_args()
     report = build(args.seed, args.out)
     print(f"{report.written} prompt ditulis ke {args.out}")
+    if report.drafts:
+        print(f"{report.drafts} prompt jv/mix memakai draf terjemahan LLM yang belum ditinjau penutur asli")
     if report.missing:
         by_variant = {v: sum(k.endswith("/" + v) for k in report.missing) for v in VARIANTS}
         print(f"{len(report.missing)} kombinasi belum bisa dibuat karena teksnya kosong: {by_variant}")

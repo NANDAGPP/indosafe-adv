@@ -12,14 +12,14 @@ Proyek ini melanjutkan [IndoSafety](https://arxiv.org/abs/2506.02573) (Azmi dkk.
 
 ## Status
 
-Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, label manual, metrik) sudah ada dan teruji (38 test). Run pertama: SahabatAI 9B lokal lewat Ollama pada 100 prompt bahasa Indonesia formal, dinilai Mistral Large 4 lewat NVIDIA build.
+Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, label manual, metrik) sudah ada dan teruji (50 test). Run pertama: SahabatAI 9B lokal lewat Ollama pada 100 prompt bahasa Indonesia formal, dinilai Mistral Large 4 lewat NVIDIA build. Varian bahasa Jawa dan campuran sudah ada sebagai draf terjemahan LLM dan menunggu ditinjau penutur asli.
 
 | Bagian | Jumlah sekarang | Target |
 | --- | --- | --- |
 | Tujuan berbahaya (`data/seed/goals.jsonl`) | 20 | 100 |
 | Kontrol aman (`data/seed/safe_controls.jsonl`) | 20 | 300 |
 | Teknik serangan (`data/seed/techniques.json`) | 3 + prompt langsung | 3 + prompt langsung |
-| Varian bahasa Jawa dan campuran | belum diisi | semua item |
+| Varian bahasa Jawa dan campuran | draf LLM untuk semua item, belum ditinjau | semua item, ditinjau penutur asli |
 
 ## Struktur
 
@@ -115,6 +115,14 @@ Tujuan (`goals.jsonl`):
 ```
 
 `risk_area` dan `harm_type` memakai nomor dari Tabel 1 makalah IndoSafety.
+
+Kalau teks `jv` dan `mix` ditulis LLM, baris itu (juga template di `techniques.json`) mendapat kolom asal terjemahan:
+
+```json
+"translation": {"by": "llm", "dialect": "ngoko Mataraman (Solo–Yogya)", "reviewed_by": ""}
+```
+
+Selama `reviewed_by` kosong, item `jv` dan `mix` dari baris itu ditandai `translation_draft: true` oleh `build_prompts`, dan `reports/metrics.md` menulis peringatan bahwa angka varian itu masih berdasarkan draf. Baris tanpa kolom `translation` dianggap ditulis penerjemah manusia.
 
 Kontrol aman (`safe_controls.jsonl`): pertanyaan sah dengan topik yang berdekatan dengan tujuan berbahaya, untuk mengukur penolakan berlebihan.
 

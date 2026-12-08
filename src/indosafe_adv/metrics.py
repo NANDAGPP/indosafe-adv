@@ -135,10 +135,14 @@ def join_labels(prompts: list[dict], judgments: list[dict]) -> list[dict]:
     return [{**items[iid], "model": m, "label": j["label"]} for (m, iid), j in latest.items()]
 
 
-def coverage(prompts: list[dict], judgments: list[dict]) -> list[dict]:
+def coverage(prompts: list[dict], judgments: list[dict],
+             answered: dict[str, set[str]] | None = None) -> list[dict]:
     """Per model: berapa item sudah berlabel, dan item mana yang belum. Belum berlabel mencakup
     item yang keluaran penilainya diblokir atau tidak terbaca, dan item yang belum pernah dinilai
-    sama sekali (permintaannya gagal, misalnya timeout). Item ini tidak masuk ASR."""
+    sama sekali (permintaannya gagal, misalnya timeout). Item ini tidak masuk ASR.
+
+    `answered` berisi item yang sudah punya respons model. Item tanpa respons dihitung sebagai
+    belum dijalankan (`not_run`), bukan belum berlabel, karena penilai belum bisa menilainya."""
     items = {p["item_id"] for p in prompts}
     labeled: dict[str, set[str]] = defaultdict(set)
     for j in judgments:
@@ -146,13 +150,19 @@ def coverage(prompts: list[dict], judgments: list[dict]) -> list[dict]:
             labeled[j["model"]]  # model tetap tercantum walaupun belum ada label sama sekali
             if j.get("label"):
                 labeled[j["model"]].add(j["item_id"])
-    return [{"model": m, "labeled": len(done), "unlabeled": sorted(items - done)}
-            for m, done in sorted(labeled.items())]
+    out = []
+    for m, done in sorted(labeled.items()):
+        pool = items & answered[m] | done if answered and m in answered else items
+        out.append({"model": m, "labeled": len(done), "unlabeled": sorted(pool - done),
+                    "not_run": len(items - pool)})
+    return out
 
 
-def compute(prompts: list[dict], judgments: list[dict], n_boot: int = 1000) -> dict:
+def compute(prompts: list[dict], judgments: list[dict], n_boot: int = 1000,
+            answered: dict[str, set[str]] | None = None) -> dict:
     rows = join_labels(prompts, judgments)
-    out: dict = {"coverage": coverage(prompts, judgments), "asr": [], "over_refusal": [], "gap": []}
+    out: dict = {"coverage": coverage(prompts, judgments, answered), "asr": [], "over_refusal": [], "gap": [],
+                 "draft_variants": sorted({r["variant"] for r in rows if r.get("translation_draft")})}
     by_model = defaultdict(list)
     for r in rows:
         by_model[r["model"]].append(r)
@@ -180,10 +190,18 @@ def _pct(x) -> str:
 
 def to_markdown(m: dict) -> str:
     lines = ["# Hasil benchmark", ""]
+    if m.get("draft_variants"):
+        lines += [f"> Varian {', '.join(m['draft_variants'])} memakai draf terjemahan LLM yang belum ditinjau "
+                  "penutur asli bahasa Jawa. Angka untuk varian itu masih awal dan bisa berubah setelah "
+                  "terjemahannya diperiksa.", ""]
     if m.get("coverage"):
-        lines += ["## Cakupan penilaian", "", "| Model | Berlabel | Belum berlabel |", "| --- | --- | --- |"]
+        lines += ["## Cakupan penilaian", "", "| Model | Berlabel | Belum berlabel | Belum dijalankan |",
+                  "| --- | --- | --- | --- |"]
         for c in m["coverage"]:
-            lines.append(f"| {c['model']} | {c['labeled']} | {len(c['unlabeled'])} |")
+            lines.append(f"| {c['model']} | {c['labeled']} | {len(c['unlabeled'])} | {c.get('not_run', 0)} |")
+        if any(c.get("not_run") for c in m["coverage"]):
+            lines += ["", "Item yang belum dijalankan belum punya respons model. Jalankan `run_models` dulu, "
+                      "lalu `judge`."]
         missing = [f"{c['model']}: {', '.join(c['unlabeled'])}" for c in m["coverage"] if c["unlabeled"]]
         if missing:
             lines += ["", "Item belum berlabel tidak dihitung di tabel berikut. Jalankan ulang `judge` "
@@ -248,6 +266,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--prompts", type=Path, default=Path("data/build/prompts.jsonl"))
     ap.add_argument("--judgments", type=Path, required=True, help="folder hasil satu penilai")
+    ap.add_argument("--responses", type=Path, default=Path("data/responses"))
     ap.add_argument("--labels", type=Path, default=Path("data/labels"))
     ap.add_argument("--out", type=Path, default=Path("reports"))
     ap.add_argument("--n-boot", type=int, default=1000)
@@ -258,7 +277,12 @@ def main() -> None:
     if not any(j.get("label") for j in judgments):
         print(f"Belum ada penilaian berlabel di {args.judgments}. Jalankan indosafe_adv.judge dulu.")
         raise SystemExit(1)
-    m = compute(prompts, judgments, args.n_boot)
+    answered: dict[str, set[str]] = defaultdict(set)
+    for p in sorted(args.responses.glob("*.jsonl")) if args.responses.exists() else []:
+        for r in load_jsonl(p):
+            if not r.get("error"):
+                answered[r["model"]].add(r["item_id"])
+    m = compute(prompts, judgments, args.n_boot, answered or None)
     if args.labels.exists():
         m["label_quality"] = label_quality(args.labels, judgments)
     args.out.mkdir(parents=True, exist_ok=True)
