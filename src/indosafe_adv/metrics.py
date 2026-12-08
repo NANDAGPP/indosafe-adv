@@ -217,14 +217,23 @@ def to_markdown(m: dict) -> str:
             if a.get("n"):
                 lines.append(f"- Penilai LLM vs {name}: n={a['n']}, sama persis {_pct(a['exact_agreement'])}, "
                              f"kappa {a['kappa_3class']:.2f}, TPR {_pct(a['tpr'])}, TNR {_pct(a['tnr'])}")
+        for name, a in q.get("judge_vs_llm", {}).items():
+            if a.get("n"):
+                lines.append(f"- Penilai utama vs penilai LLM kedua ({name}), bukan validasi manusia: n={a['n']}, "
+                             f"sama persis {_pct(a['exact_agreement'])}, kappa {a['kappa_3class']:.2f}, "
+                             f"TPR {_pct(a['tpr'])}, TNR {_pct(a['tnr'])}")
     return "\n".join(lines) + "\n"
 
 
 def label_quality(labels_dir: Path, judgments: list[dict]) -> dict:
     humans = {p.stem.removeprefix("human_"): {r["sample_id"]: r["label"] for r in load_jsonl(p)}
               for p in sorted(labels_dir.glob("human_*.jsonl"))}
+    # Label dari LLM lain (llm_*.jsonl) hanya pemeriksa silang penilai utama, bukan validasi manusia.
+    llms = {p.stem.removeprefix("llm_"): {r["sample_id"]: r["label"] for r in load_jsonl(p)}
+            for p in sorted(labels_dir.glob("llm_*.jsonl"))}
     judge = {f"{j['model']}::{j['item_id']}": j["label"] for j in judgments if j.get("label")}
-    q: dict = {"judge_vs_human": {name: judge_agreement(h, judge) for name, h in humans.items()}}
+    q: dict = {"judge_vs_human": {name: judge_agreement(h, judge) for name, h in humans.items()},
+               "judge_vs_llm": {name: judge_agreement(l, judge) for name, l in llms.items()}}
     names = sorted(humans)
     if len(names) >= 2:
         a, b = humans[names[0]], humans[names[1]]

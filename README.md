@@ -65,6 +65,8 @@ python -m indosafe_adv.judge
 python -m indosafe_adv.label_cli sample --n 300
 python -m indosafe_adv.label_cli label --annotator nanda
 python -m indosafe_adv.label_cli label --annotator teman
+# Label dari LLM lain boleh disimpan sebagai data/labels/llm_<nama>.jsonl. Label ini dilaporkan
+# terpisah sebagai pemeriksa silang penilai utama, bukan sebagai validasi manusia.
 
 # 4. Hitung metrik dan tulis laporan ke reports/metrics.md
 python -m indosafe_adv.metrics --judgments data/judgments/mistral-large-4   # folder = nama penilai di config
