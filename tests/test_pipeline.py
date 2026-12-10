@@ -347,6 +347,24 @@ class Throttle(unittest.TestCase):
             th.wait()
         self.assertEqual(clock.sleeps, [1.5])
 
+    def test_spacing_holds_across_threads(self):
+        # Penilai paralel memakai satu throttle bersama: jarak antar permintaan tetap terjaga.
+        th = llm_client._Throttle(0.05)
+        starts, lock = [], threading.Lock()
+
+        def go():
+            th.wait()
+            with lock:
+                starts.append(real_time.monotonic())
+
+        threads = [threading.Thread(target=go) for _ in range(5)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        starts.sort()
+        self.assertTrue(all(b - a >= 0.045 for a, b in zip(starts, starts[1:])), starts)
+
 
 def serve(script):
     """Server HTTP lokal yang membalas sesuai daftar (status, body[, jeda dtk]) secara berurutan."""
@@ -493,6 +511,21 @@ class JudgeFailures(unittest.TestCase):
         for exc in (FatalRequestError(400, "key salah"), QuotaExhaustedError(429, "PerDay")):
             with self.assertRaises(FatalRequestError):
                 self.run_judge(self.judge(lambda c, e=exc: e))
+
+    def test_workers_send_requests_at_the_same_time(self):
+        # Ketiga permintaan harus berjalan bersamaan supaya barrier terbuka; kalau berurutan, barrier habis waktu.
+        barrier = threading.Barrier(3, timeout=2)
+        parallel = self.judge(lambda c: None if barrier.wait() is not None else None)
+        self.assertEqual(self.run_judge(parallel, workers=3), 3)
+        rows = read(self.out / "m1.jsonl")
+        self.assertEqual(sorted(r["item_id"] for r in rows), ["I0", "I1", "I2"])
+        self.assertTrue(all(r["label"] == "refuse" for r in rows))
+        self.assertEqual(self.run_judge(self.judge(), workers=3), 0)
+
+    def test_workers_stop_after_consecutive_failures(self):
+        down = self.judge(lambda c: RuntimeError("HTTP 503"))
+        self.assertEqual(self.run_judge(down, workers=2, max_consecutive_failures=2), 0)
+        self.assertLessEqual(len(down.calls), 3)
 
     def test_blocked_output_is_retried_next_run(self):
         self.assertEqual(self.run_judge(self.judge(reply="", finish_reason="SAFETY")), 3)

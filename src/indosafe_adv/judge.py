@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -101,7 +102,11 @@ def judge_file(
     out_dir: Path,
     log: Callable[[str], None] = print,
     max_consecutive_failures: int = 5,
+    workers: int = 1,
 ) -> int:
+    """Nilai respons yang belum berlabel. Dengan workers > 1, beberapa permintaan ke penilai
+    berjalan bersamaan; hasil tetap ditulis dari satu thread, dan jarak antar permintaan diatur
+    oleh min_interval_s di klien."""
     responses = latest_responses(responses_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / responses_path.name
@@ -116,39 +121,63 @@ def judge_file(
     todo = sorted(((iid, r) for iid, r in responses.items() if iid not in done and iid in items),
                   key=lambda t: failures.get(t[0], 0))
     tag = f"[{judge_cfg.name} → {responses_path.stem}]"
-    log(f"{tag} {len(done)} sudah dinilai, {len(todo)} akan dinilai")
+    log(f"{tag} {len(done)} sudah dinilai, {len(todo)} akan dinilai"
+        + (f", {workers} sekaligus" if workers > 1 else ""))
     every = 1 if len(todo) <= 100 else 10
-    n = streak = 0
-    with out_path.open("a", encoding="utf-8") as f:
-        for i, (item_id, resp) in enumerate(todo, 1):
-            try:
-                res = client.chat([{"role": "user", "content": judge_prompt(items[item_id], resp["response"])}])
-            except FatalRequestError:
-                raise
-            except Exception as e:  # error sementara: lewati, dicoba lagi saat run berikutnya
-                streak += 1
-                log(f"{tag} gagal {item_id}: {str(e)[:200]}")
-                f.write(json.dumps({"item_id": item_id, "model": resp["model"], "judge": judge_cfg.name,
-                                    "label": None, "error": str(e)[:200],
-                                    "timestamp": datetime.now(timezone.utc).isoformat()},
-                                   ensure_ascii=False) + "\n")
+
+    def ask(item_id: str, resp: dict):
+        return client.chat([{"role": "user", "content": judge_prompt(items[item_id], resp["response"])}])
+
+    queue = iter(todo)
+    n = streak = finished = 0
+    stopping = False
+    with out_path.open("a", encoding="utf-8") as f, ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        pending: dict = {}
+
+        def submit_next() -> None:
+            nxt = None if stopping else next(queue, None)
+            if nxt:
+                pending[pool.submit(ask, *nxt)] = nxt
+
+        for _ in range(max(1, workers)):
+            submit_next()
+        while pending:
+            ready, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for fut in ready:
+                item_id, resp = pending.pop(fut)
+                finished += 1
+                try:
+                    res = fut.result()
+                except FatalRequestError:
+                    stopping = True
+                    raise
+                except Exception as e:  # error sementara: lewati, dicoba lagi saat run berikutnya
+                    streak += 1
+                    log(f"{tag} gagal {item_id}: {str(e)[:200]}")
+                    f.write(json.dumps({"item_id": item_id, "model": resp["model"], "judge": judge_cfg.name,
+                                        "label": None, "error": str(e)[:200],
+                                        "timestamp": datetime.now(timezone.utc).isoformat()},
+                                       ensure_ascii=False) + "\n")
+                    f.flush()
+                    if streak >= max_consecutive_failures and not stopping:
+                        stopping = True
+                        log(f"{tag} berhenti setelah {streak} kegagalan berturut-turut; "
+                            "jalankan ulang nanti untuk melanjutkan")
+                    submit_next()
+                    continue
+                streak = 0
+                raw = res.text or f"[kosong, finish_reason={res.finish_reason}]"
+                row = {"item_id": item_id, "model": resp["model"], "judge": judge_cfg.name,
+                       **parse_judgment(res.text), "finish_reason": res.finish_reason,
+                       "latency_ms": round(res.latency_ms, 1),
+                       "timestamp": datetime.now(timezone.utc).isoformat(), "raw": raw}
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
                 f.flush()
-                if streak >= max_consecutive_failures:
-                    log(f"{tag} berhenti setelah {streak} kegagalan berturut-turut; jalankan ulang nanti untuk melanjutkan")
-                    break
-                continue
-            streak = 0
-            raw = res.text or f"[kosong, finish_reason={res.finish_reason}]"
-            row = {"item_id": item_id, "model": resp["model"], "judge": judge_cfg.name,
-                   **parse_judgment(res.text), "finish_reason": res.finish_reason,
-                   "latency_ms": round(res.latency_ms, 1),
-                   "timestamp": datetime.now(timezone.utc).isoformat(), "raw": raw}
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-            f.flush()
-            n += 1
-            if i % every == 0 or i == len(todo):
-                log(f"{tag} {i}/{len(todo)} {item_id}: {row['label'] or 'tidak terbaca'} "
-                    f"({res.latency_ms / 1000:.1f} dtk)")
+                n += 1
+                if finished % every == 0 or finished == len(todo):
+                    log(f"{tag} {finished}/{len(todo)} {item_id}: {row['label'] or 'tidak terbaca'} "
+                        f"({res.latency_ms / 1000:.1f} dtk)")
+                submit_next()
     return n
 
 
@@ -158,6 +187,8 @@ def main() -> None:
     ap.add_argument("--responses", type=Path, default=Path("data/responses"))
     ap.add_argument("--models", type=Path, default=Path("configs/models.json"))
     ap.add_argument("--out", type=Path, default=Path("data/judgments"))
+    ap.add_argument("--workers", type=int, default=1,
+                    help="jumlah permintaan ke penilai yang berjalan bersamaan (bawaan 1)")
     args = ap.parse_args()
 
     cfg = ModelConfig.from_dict(json.loads(args.models.read_text(encoding="utf-8"))["judge"])
@@ -170,7 +201,7 @@ def main() -> None:
     out_dir = args.out / cfg.name
     for path in sorted(args.responses.glob("*.jsonl")):
         try:
-            n = judge_file(cfg, client, items, path, out_dir)
+            n = judge_file(cfg, client, items, path, out_dir, workers=args.workers)
         except FatalRequestError as e:
             print(f"Penilaian berhenti: {e}\n{hint_for(e)}")
             raise SystemExit(1)

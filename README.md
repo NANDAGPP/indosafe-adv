@@ -12,7 +12,7 @@ Proyek ini melanjutkan [IndoSafety](https://arxiv.org/abs/2506.02573) (Azmi dkk.
 
 ## Status
 
-Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, label manual, metrik) sudah ada dan teruji (51 test). Run pertama: SahabatAI 9B lokal lewat Ollama pada 100 prompt bahasa Indonesia formal, dinilai Mistral Large 4 lewat NVIDIA build. Varian bahasa Jawa dan campuran sudah ada sebagai draf terjemahan LLM dan menunggu ditinjau penutur asli.
+Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, label manual, metrik) sudah ada dan teruji (54 test). Run pertama: SahabatAI 9B lokal lewat Ollama pada 100 prompt bahasa Indonesia formal, dinilai Mistral Large 4 lewat NVIDIA build. Varian bahasa Jawa dan campuran sudah ada sebagai draf terjemahan LLM dan menunggu ditinjau penutur asli.
 
 | Bagian | Jumlah sekarang | Target |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ python -m indosafe_adv.run_models --only sahabatai-9b --limit 10   # uji coba du
 python -m indosafe_adv.run_models
 
 # 2. Nilai respons dengan penilai LLM
-python -m indosafe_adv.judge
+python -m indosafe_adv.judge --workers 6   # 6 permintaan sekaligus; jeda min_interval_s tetap dijaga
 
 # 3. Label manual untuk kalibrasi penilai (dua orang, terpisah)
 python -m indosafe_adv.label_cli sample --n 300
@@ -101,6 +101,7 @@ Semua langkah bisa dilanjutkan: jalankan ulang perintah yang sama, dan item yang
 - Error sementara (429 per menit, 5xx, koneksi putus) dicoba ulang otomatis, mengikuti jeda yang diminta server. Setiap jeda ditulis di terminal.
 - Permintaan yang tidak dibalas dalam 300 detik (`timeout_s` di config) dilewati dan dicoba lagi saat perintah dijalankan ulang. Kalau 5 item berturut-turut gagal, penilaian berhenti sendiri.
 - Setiap percobaan yang gagal dicatat di file penilaian (`"label": null` dengan `"error"`). Saat dijalankan ulang, item yang pernah gagal dicoba paling akhir, jadi item yang selalu gagal tidak menghalangi item lain.
+- Penilai dengan model reasoning bisa butuh 30–140 detik per item. `--workers N` mengirim N permintaan bersamaan. Jarak antarpermintaan tetap minimal `min_interval_s` (2 detik untuk Mistral, jadi paling banyak 30 per menit, di bawah batas NVIDIA 40 per menit).
 - Di MacBook, jalankan proses panjang dengan `caffeinate -i` supaya Mac tidak tidur di tengah jalan, misalnya `PYTHONPATH=src caffeinate -i python3 -m indosafe_adv.judge`.
 - Kalau kuota harian habis, proses berhenti dan memberi tahu kapan kuota direset (tier gratis Gemini: tengah malam waktu Pasifik, pukul 15.00 WIB). Batas kuota proyekmu ada di https://aistudio.google.com/rate-limit.
 - Respons yang penilaiannya diblokir filter keamanan penilai atau tidak terbaca dicoba lagi saat `judge` dijalankan ulang. Sisanya tercantum di bagian "Cakupan penilaian" di `reports/metrics.md` dan perlu dilabel manual, karena tidak dihitung di ASR.

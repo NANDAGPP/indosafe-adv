@@ -15,6 +15,7 @@ import os
 import re
 import socket
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -201,16 +202,20 @@ def retry_delay(retry_after: str | None, body: str, attempt: int) -> float:
 
 
 class _Throttle:
+    """Jarak minimum antar awal permintaan. Aman dipakai beberapa thread (penilai paralel)."""
+
     def __init__(self, min_interval_s: float):
         self.min_interval_s = min_interval_s
         self._last: float | None = None
+        self._lock = threading.Lock()
 
     def wait(self) -> None:
-        if self.min_interval_s > 0 and self._last is not None:
-            gap = time.monotonic() - self._last
-            if gap < self.min_interval_s:
-                time.sleep(self.min_interval_s - gap)
-        self._last = time.monotonic()
+        with self._lock:
+            if self.min_interval_s > 0 and self._last is not None:
+                gap = time.monotonic() - self._last
+                if gap < self.min_interval_s:
+                    time.sleep(self.min_interval_s - gap)
+            self._last = time.monotonic()
 
 
 class OpenAICompatibleClient:
