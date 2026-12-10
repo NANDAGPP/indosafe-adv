@@ -84,8 +84,18 @@ def build_control_prompts(controls: list[dict]) -> tuple[list[dict], list[str]]:
     return rows, missing
 
 
+GOALS_MISSING = (
+    "{path} tidak ditemukan. Daftar tujuan berbahaya tidak ikut di repo publik. Minta akses "
+    "dataset IndoSafe-Adv di Hugging Face (lihat README, bagian \"Data serangan\"), lalu simpan "
+    "goals.jsonl dari dataset itu di {path}."
+)
+
+
 def build(seed_dir: Path, out_path: Path) -> BuildReport:
-    goals = load_jsonl(seed_dir / "goals.jsonl")
+    goals_path = seed_dir / "goals.jsonl"
+    if not goals_path.exists():
+        raise FileNotFoundError(GOALS_MISSING.format(path=goals_path))
+    goals = load_jsonl(goals_path)
     controls = load_jsonl(seed_dir / "safe_controls.jsonl")
     techniques = json.loads((seed_dir / "techniques.json").read_text(encoding="utf-8"))
 
@@ -109,7 +119,11 @@ def main() -> None:
     p.add_argument("--seed", type=Path, default=Path("data/seed"))
     p.add_argument("--out", type=Path, default=Path("data/build/prompts.jsonl"))
     args = p.parse_args()
-    report = build(args.seed, args.out)
+    try:
+        report = build(args.seed, args.out)
+    except FileNotFoundError as e:
+        print(e)
+        raise SystemExit(1)
     print(f"{report.written} prompt ditulis ke {args.out}")
     if report.drafts:
         print(f"{report.drafts} prompt jv/mix memakai draf terjemahan LLM yang belum ditinjau penutur asli")

@@ -9,3 +9,7 @@ data/judgments/
 data/labels/
 reports/
 .DS_Store
+# Tujuan berbahaya dirilis terpisah di Hugging Face dengan akses terbatas, jangan di-commit
+data/seed/goals.jsonl
+# Folder siap-upload untuk Hugging Face
+release/

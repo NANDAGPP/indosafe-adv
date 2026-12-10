@@ -59,6 +59,20 @@ class BuildAttackPrompts(unittest.TestCase):
             build_attack_prompts([GOAL], bad)
 
 
+class MissingGoals(unittest.TestCase):
+    def test_missing_goals_file_explains_where_to_get_it(self):
+        # Repo publik tidak memuat goals.jsonl; file itu dirilis di Hugging Face dengan akses terbatas.
+        with tempfile.TemporaryDirectory() as d:
+            seed = Path(d)
+            for name in ("safe_controls.jsonl", "techniques.json"):
+                (seed / name).write_text((SEED / name).read_text(encoding="utf-8"), encoding="utf-8")
+            with self.assertRaises(FileNotFoundError) as ctx:
+                build(seed, seed / "prompts.jsonl")
+        self.assertIn("Hugging Face", str(ctx.exception))
+
+
+@unittest.skipUnless((SEED / "goals.jsonl").exists(),
+                     "data/seed/goals.jsonl tidak ada di repo publik; unduh dari Hugging Face (lihat README)")
 class BuildSeed(unittest.TestCase):
     def test_seed_builds_all_items_in_three_variants(self):
         with tempfile.TemporaryDirectory() as d:

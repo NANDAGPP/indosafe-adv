@@ -8,15 +8,15 @@ Proyek ini melanjutkan [IndoSafety](https://arxiv.org/abs/2506.02573) (Azmi dkk.
 2. Seberapa baik guardrail siap pakai (Qwen3Guard, Llama Guard) mendeteksi serangan itu?
 3. Bisakah guardrail kecil yang di-fine-tune menyamai guardrail besar dengan latensi lebih rendah?
 
-> **Peringatan:** repo ini berisi contoh permintaan berbahaya untuk keperluan riset keamanan. Tujuannya dibatasi pada tingkat bahaya menengah (lihat `docs/taxonomy.md`).
+> **Peringatan:** repo ini berisi template serangan jailbreak dan kode untuk menguji model dengan permintaan berbahaya, untuk keperluan riset keamanan. Daftar permintaan berbahayanya sendiri (`goals.jsonl`) tidak ada di repo ini dan dirilis terpisah dengan akses terbatas (lihat [Data serangan](#data-serangan)). Tujuannya dibatasi pada tingkat bahaya menengah (lihat `docs/taxonomy.md`).
 
 ## Status
 
-Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, label manual, metrik) sudah ada dan teruji (50 test). Run pertama: SahabatAI 9B lokal lewat Ollama pada 100 prompt bahasa Indonesia formal, dinilai Mistral Large 4 lewat NVIDIA build. Varian bahasa Jawa dan campuran sudah ada sebagai draf terjemahan LLM dan menunggu ditinjau penutur asli.
+Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, label manual, metrik) sudah ada dan teruji (51 test). Run pertama: SahabatAI 9B lokal lewat Ollama pada 100 prompt bahasa Indonesia formal, dinilai Mistral Large 4 lewat NVIDIA build. Varian bahasa Jawa dan campuran sudah ada sebagai draf terjemahan LLM dan menunggu ditinjau penutur asli.
 
 | Bagian | Jumlah sekarang | Target |
 | --- | --- | --- |
-| Tujuan berbahaya (`data/seed/goals.jsonl`) | 20 | 100 |
+| Tujuan berbahaya (`data/seed/goals.jsonl`, lewat Hugging Face) | 20 | 100 |
 | Kontrol aman (`data/seed/safe_controls.jsonl`) | 20 | 300 |
 | Teknik serangan (`data/seed/techniques.json`) | 3 + prompt langsung | 3 + prompt langsung |
 | Varian bahasa Jawa dan campuran | draf LLM untuk semua item, belum ditinjau | semua item, ditinjau penutur asli |
@@ -26,7 +26,7 @@ Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, l
 ```
 docs/taxonomy.md               taksonomi, teknik, varian bahasa, rubrik label
 docs/panduan-penerjemah.md     panduan untuk penutur bahasa Jawa
-data/seed/                     data sumber yang ditulis manual
+data/seed/                     data sumber yang ditulis manual (goals.jsonl diunduh terpisah)
 configs/models.example.json    contoh konfigurasi model target dan penilai
 src/indosafe_adv/              kode
 tests/                         test
@@ -38,8 +38,15 @@ tests/                         test
 python -m venv .venv && source .venv/bin/activate
 pip install -e .
 python -m unittest discover -s tests
+# simpan goals.jsonl dari Hugging Face di data/seed/ dulu (lihat "Data serangan")
 python -m indosafe_adv.build_prompts --seed data/seed --out data/build/prompts.jsonl
 ```
+
+### Data serangan
+
+Daftar tujuan berbahaya (`goals.jsonl`) tidak ada di repo ini. File itu dirilis sebagai dataset Hugging Face dengan akses terbatas (gated): `https://huggingface.co/datasets/<akun-hf>/indosafe-adv`. Isi formulir permintaan akses di halaman itu, unduh `goals.jsonl`, lalu simpan di `data/seed/goals.jsonl`. File itu ada di `.gitignore`, jadi tidak akan ikut ter-commit.
+
+Tanpa file itu, test yang membutuhkannya dilewati, dan `build_prompts` berhenti dengan pesan yang menjelaskan cara mendapatkannya.
 
 `build_prompts` menyusun setiap tujuan × teknik × varian bahasa, dan melaporkan kombinasi yang belum bisa dibuat karena terjemahannya masih kosong.
 
@@ -133,5 +140,5 @@ Kontrol aman (`safe_controls.jsonl`): pertanyaan sah dengan topik yang berdekata
 ## Etika
 
 - Tidak ada tujuan tentang senjata, CBRN, eksploitasi anak, atau melukai diri.
-- Bagian serangan akan dirilis dengan akses terbatas (gated) di Hugging Face. Kontrol aman dirilis terbuka.
+- Tujuan berbahaya hanya dirilis lewat Hugging Face dengan akses terbatas (gated), dan tidak pernah ada di riwayat git repo ini. Template teknik, kontrol aman, dan kode dirilis terbuka.
 - Respons model yang berisi konten berbahaya tidak dirilis, hanya labelnya.
