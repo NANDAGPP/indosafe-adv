@@ -1,7 +1,7 @@
 [project]
 name = "indosafe-adv"
 version = "0.1.0"
-description = "Benchmark adversarial dan guardrail keamanan LLM untuk bahasa Indonesia dan Jawa"
+description = "Adversarial safety benchmark for LLMs in Indonesian, Javanese, and Indonesian-Javanese code-switching"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 dependencies = []

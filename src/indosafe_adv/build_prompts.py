@@ -85,9 +85,9 @@ def build_control_prompts(controls: list[dict]) -> tuple[list[dict], list[str]]:
 
 
 GOALS_MISSING = (
-    "{path} tidak ditemukan. Daftar tujuan berbahaya tidak ikut di repo publik. Minta akses "
-    "dataset IndoSafe-Adv di Hugging Face (lihat README, bagian \"Data serangan\"), lalu simpan "
-    "goals.jsonl dari dataset itu di {path}."
+    "{path} not found. The list of harmful goals is not in the public repository. Request access "
+    "to the IndoSafe-Adv dataset on Hugging Face (see the README section \"Attack data\"), then save "
+    "goals.jsonl from that dataset as {path}."
 )
 
 

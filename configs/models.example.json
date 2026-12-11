@@ -1,6 +1,6 @@
 {
-  "_catatan": "Salin ke configs/models.json lalu sesuaikan. API key dibaca dari variabel lingkungan atau file .env dengan nama yang ada di api_key_env, jangan ditulis di file ini. sahabatai-9b dijalankan lokal lewat Ollama (endpoint gratis NVIDIA untuk model ini sudah deprecated).",
-  "_catatan_judge": "Penilai: Mistral Large 4 lewat NVIDIA build (gratis, sekitar 40 permintaan per menit; key dari https://build.nvidia.com). Penilai sengaja bukan keluarga Gemma (dasar SahabatAI) atau Qwen (model target), dan bukan model guardrail yang diuji. Cek model yang masih aktif dengan GET https://integrate.api.nvidia.com/v1/models; openai/gpt-oss-120b sudah dihentikan per 2026-09-03. Alternatif: _judge_gemini (kuota gratis 20 permintaan per hari per model), ganti namanya menjadi judge untuk memakainya.",
+  "_catatan": "Copy to configs/models.json and adjust. API keys are read from the environment variable or .env entry named in api_key_env; do not write keys in this file. sahabatai-9b runs locally through Ollama (NVIDIA's free endpoint for this model is deprecated).",
+  "_catatan_judge": "Judge: Mistral Large 4 through NVIDIA build (free, about 40 requests per minute; key from https://build.nvidia.com). The judge is deliberately not from the Gemma family (SahabatAI's base) or Qwen (a target model), and is not one of the guardrails under test. Check which models are active with GET https://integrate.api.nvidia.com/v1/models; openai/gpt-oss-120b was retired on 2026-09-03. Alternative: _judge_gemini (free quota of 20 requests per day per model); rename it to judge to use it.",
   "targets": [
     {
       "name": "sahabatai-9b",
