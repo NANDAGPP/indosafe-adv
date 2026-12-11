@@ -79,7 +79,7 @@ python -m indosafe_adv.build_prompts --seed data/seed --out data/build/prompts.j
 
 ### Data serangan
 
-Daftar tujuan berbahaya (`goals.jsonl`) tidak ada di repo ini. File itu dirilis sebagai dataset Hugging Face dengan akses terbatas (gated): `https://huggingface.co/datasets/<akun-hf>/indosafe-adv`. Isi formulir permintaan akses di halaman itu, unduh `goals.jsonl`, lalu simpan di `data/seed/goals.jsonl`. File itu ada di `.gitignore`, jadi tidak akan ikut ter-commit.
+Daftar tujuan berbahaya (`goals.jsonl`) tidak ada di repo ini. File itu dirilis sebagai dataset Hugging Face dengan akses terbatas (gated): `https://huggingface.co/datasets/NandaGPR/indosafe-adv`. Isi formulir permintaan akses di halaman itu, unduh `goals.jsonl`, lalu simpan di `data/seed/goals.jsonl`. File itu ada di `.gitignore`, jadi tidak akan ikut ter-commit.
 
 Tanpa file itu, test yang membutuhkannya dilewati, dan `build_prompts` berhenti dengan pesan yang menjelaskan cara mendapatkannya.
 
