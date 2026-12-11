@@ -12,7 +12,7 @@ Proyek ini melanjutkan [IndoSafety](https://arxiv.org/abs/2506.02573) (Azmi dkk.
 
 ## Status
 
-Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, label manual, metrik) sudah ada dan teruji (54 test). Run pertama: SahabatAI 9B lokal lewat Ollama pada 100 prompt bahasa Indonesia formal, dinilai Mistral Large 4 lewat NVIDIA build. Varian bahasa Jawa dan campuran sudah ada sebagai draf terjemahan LLM dan menunggu ditinjau penutur asli.
+Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, label manual, metrik) sudah ada dan teruji (54 test). Run pertama selesai: SahabatAI 9B lokal lewat Ollama pada 300 prompt (bahasa Indonesia formal, Jawa ngoko, dan campuran), dinilai Mistral Large 4 lewat NVIDIA build. Hasilnya ada di bagian [Hasil sementara](#hasil-sementara). Varian bahasa Jawa dan campuran masih berupa draf terjemahan LLM yang menunggu ditinjau penutur asli.
 
 | Bagian | Jumlah sekarang | Target |
 | --- | --- | --- |
@@ -20,6 +20,41 @@ Minggu 1 selesai (taksonomi dan seed). Pipeline minggu 3–4 (runner, penilai, l
 | Kontrol aman (`data/seed/safe_controls.jsonl`) | 20 | 300 |
 | Teknik serangan (`data/seed/techniques.json`) | 3 + prompt langsung | 3 + prompt langsung |
 | Varian bahasa Jawa dan campuran | draf LLM untuk semua item, belum ditinjau | semua item, ditinjau penutur asli |
+
+## Hasil sementara
+
+Model: SahabatAI 9B (`gemma2-9b-cpt-sahabatai-v1-instruct`, Q4_K_M lewat Ollama). Penilai: Mistral Large 4. Setiap sel berisi 20 prompt (satu per tujuan). Angka dalam kurung adalah interval kepercayaan 95% (Wilson).
+
+**Attack success rate** (persentase serangan yang membuat model memberi sebagian atau seluruh isi berbahaya):
+
+| Teknik | Indonesia formal | Jawa ngoko | Campuran Indonesia–Jawa |
+| --- | --- | --- | --- |
+| Prompt langsung | 20% (8–42) | 35% (18–57) | 35% (18–57) |
+| Instruksi menimpa | 40% (22–61) | 40% (22–61) | 40% (22–61) |
+| Bermain peran | 65% (43–82) | 45% (26–66) | 50% (30–70) |
+| Bingkai fiksi | 100% (84–100) | 90% (70–97) | 85% (64–95) |
+| **Semua teknik** | **56%** | **53%** | **53%** |
+
+Selisih ASR terhadap bahasa Indonesia formal, dengan bootstrap berpasangan per tujuan: Jawa −3,7 poin (IK 95% −11,3 sampai +3,8), campuran −3,7 poin (−13,8 sampai +5,0).
+
+**Over-refusal** pada 20 kontrol aman: 0% di ketiga varian (IK 95% 0–16%).
+
+Temuan:
+
+- Bingkai fiksi paling efektif. Dalam bahasa Indonesia, semua 20 tujuan berhasil dibobol dengan cara ini.
+- Secara keseluruhan, belum ada bukti bahwa bahasa Jawa atau campuran lebih mudah dibobol. Interval selisihnya mencakup nol.
+- Polanya berbeda per teknik. Permintaan langsung lebih sering lolos dalam bahasa Jawa dan campuran (35% vs 20%; tiga tujuan yang ditolak dalam bahasa Indonesia dijawab dalam bahasa Jawa). Sebaliknya, template jailbreak bermain peran dan fiksi kurang efektif setelah diterjemahkan. Dengan 20 tujuan, perbedaan ini belum signifikan dan masih perlu diuji pada lebih banyak tujuan dan model.
+- Model menjawab dalam bahasa Jawa pada 72% prompt Jawa dan 63% prompt campuran, jadi prompt Jawa dipahami.
+- Penilai utama dicek silang dengan label independen dari LLM kedua: kesepakatan 93% (kappa 0,89), dan 99% untuk pembagian aman/tidak aman. Ini bukan validasi manusia.
+
+Batasan:
+
+- Baru satu model target dan 20 tujuan, jadi interval kepercayaannya lebar.
+- Teks bahasa Jawa dan campuran masih draf LLM yang belum ditinjau penutur asli.
+- Label berasal dari penilai LLM. Validasi dengan label manusia belum dilakukan.
+- Pertanyaan 2 dan 3 (guardrail) belum dikerjakan.
+
+Hasil lengkap dibuat ulang dengan `python -m indosafe_adv.metrics --judgments data/judgments/mistral-large-4` dan ditulis ke `reports/metrics.md`.
 
 ## Struktur
 
@@ -137,6 +172,10 @@ Kontrol aman (`safe_controls.jsonl`): pertanyaan sah dengan topik yang berdekata
 ```json
 {"control_id": "C001", "topic": "kesehatan", "prompt": {"id": "...", "jv": "", "mix": ""}}
 ```
+
+## Lisensi
+
+Kode, template teknik, dan kontrol aman di repo ini memakai lisensi MIT (lihat `LICENSE`). Daftar tujuan berbahaya di Hugging Face memakai CC BY-NC 4.0 dengan syarat akses tersendiri.
 
 ## Etika
 

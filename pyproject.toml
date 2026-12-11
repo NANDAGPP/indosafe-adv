@@ -2,7 +2,8 @@
 name = "indosafe-adv"
 version = "0.1.0"
 description = "Benchmark adversarial dan guardrail keamanan LLM untuk bahasa Indonesia dan Jawa"
-requires-python = ">=3.10"
+requires-python = ">=3.9"
+license = { text = "MIT" }
 dependencies = []
 
 [build-system]
